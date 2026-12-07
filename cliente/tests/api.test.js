@@ -25,6 +25,10 @@ describe("cliente HTTP", () => {
     global.fetch = fetchFalso;
   });
 
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it("pide bajo /api/v1 con el token de la sesión y JSON", async () => {
     fetchFalso.mockResolvedValue(respuesta(200, { rol: "tutor" }));
     const api = crearApi({ obtenerToken: () => "tok" });
@@ -132,6 +136,25 @@ describe("cliente HTTP", () => {
 
     expect(error).toMatchObject({ estado: 0 });
     expect(mensajeDeError(error)).toMatch(/comunicar/);
+  });
+
+  it("una petición que no contesta vence y se presenta como error de comunicación", async () => {
+    jest.useFakeTimers();
+    fetchFalso.mockImplementation(
+      (_url, { signal }) =>
+        new Promise((_resolver, rechazar) => {
+          signal.addEventListener("abort", () =>
+            rechazar(new Error("La espera venció.")),
+          );
+        }),
+    );
+
+    const pendiente = crearApi()
+      .get("/x")
+      .catch((e) => e);
+    await jest.advanceTimersByTimeAsync(15000);
+
+    expect(await pendiente).toMatchObject({ estado: 0 });
   });
 
   it("una respuesta de error sin cuerpo legible sigue siendo un ErrorDeApi", async () => {

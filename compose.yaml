@@ -25,7 +25,12 @@ services:
       # PostgreSQL 18 ubica los datos en un subdirectorio de este punto de montaje
       - datos_postgres:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432"]
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -h 127.0.0.1 -p 5432
+          -U "$$(echo "$$DATABASE_URL" | sed -E 's#^[a-z]+://([^:]+):.*#\1#')"
+          -d "$$(echo "$$DATABASE_URL" | sed -E 's#^.*/([^/?]+)([?].*)?$$#\1#')"
       interval: 5s
       timeout: 5s
       retries: 20
@@ -51,8 +56,18 @@ services:
         condition: service_healthy
     healthcheck:
       # Boundary 4 · sin ruta de salud propia: se comprueba con una operación del
-      # inventario, que sin token debe responder 401 (Tabla 26).
-      test: ["CMD-SHELL", "test \"$$(curl -s -o /dev/null -w '%{http_code}' -X DELETE http://127.0.0.1:3000/api/v1/sesiones)\" = 401"]
+      # inventario que sin token debe responder 401 (Tabla 26). La operación elegida
+      # es POST /sesiones, que es «sin autenticar» y resuelve la cuenta en la base:
+      # responde 401 sólo si la interfaz y su almacén están disponibles. DELETE
+      # /sesiones responde 401 sin tocar la base y por eso daba saludable con la base
+      # caída.
+      test:
+        - CMD-SHELL
+        - >-
+          test "$$(curl -s -m 4 -o /dev/null -w '%{http_code}' -X POST
+          -H 'Content-Type: application/json'
+          -d '{"correo":"healthcheck@invalid","contrasena":"x"}'
+          http://127.0.0.1:3000/api/v1/sesiones)" = 401
       interval: 10s
       timeout: 5s
       retries: 12
