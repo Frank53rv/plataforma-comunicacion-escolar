@@ -4,8 +4,14 @@
 // Fig. 13 · el cliente consume REST + JWT y «no implementa reglas de negocio ni decisiones
 // de autorización: las solicita y presenta su resultado (RNF-21)». Este es el único punto de
 // acceso a la interfaz de programación. Tabla 26 · presenta los nueve estados del catálogo
-// sin revelar detalle interno.
+// sin revelar detalle interno. Toda petición tiene una espera máxima: un servidor que no
+// contesta no deja la vista en «Cargando…» para siempre.
 const BASE = "/api/v1";
+
+// RNF-09 · la consulta más lenta comprometida responde en 1,5 s al percentil 95; la espera
+// del cliente es diez veces ese umbral, de modo que no corta una operación legítima y
+// convierte en error de comunicación la que nunca contesta (por ejemplo, con la base caída).
+const ESPERA_MAXIMA_MS = 15000;
 
 export class ErrorDeApi extends Error {
   constructor({ estado, codigo, detalle, regla }) {
@@ -43,17 +49,22 @@ export function crearApi({
     if (cuerpo !== undefined) cabeceras["Content-Type"] = "application/json";
 
     let respuesta;
+    const control = new AbortController();
+    const vencimiento = setTimeout(() => control.abort(), ESPERA_MAXIMA_MS);
     try {
       respuesta = await globalThis.fetch(`${BASE}${ruta}`, {
         method: metodo,
         headers: cabeceras,
         body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
+        signal: control.signal,
       });
     } catch {
       throw new ErrorDeApi({
         estado: 0,
         detalle: "No fue posible comunicarse con el servidor.",
       });
+    } finally {
+      clearTimeout(vencimiento);
     }
 
     const datos = await leerCuerpo(respuesta);
